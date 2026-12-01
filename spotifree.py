@@ -3,7 +3,7 @@ from pytubefix.cli import on_progress
 from pytubefix.exceptions import LiveStreamError
 from flask import Flask, request, redirect
 from dotenv import load_dotenv
-import requests, os, math, re, os.path, webbrowser, threading, time, urllib.parse, base64
+import requests, os, math, re, os.path, webbrowser, threading, time, urllib.parse, base64, sys
 
 
 # TODO:
@@ -18,6 +18,8 @@ SPOTIFREE_CLIENT_ID = os.environ["SPOTIFREE_CLIENT_ID"]
 SPOTIFREE_CLIENT_SECRET = os.environ["SPOTIFREE_CLIENT_SECRET"]
 SPOTIFREE_REDIRECT_URI = "http://127.0.0.1:3000/callback"
 SCOPES = "playlist-read-private playlist-read-collaborative"
+BASE_DIR = ""
+LIBRARY_PATH = ""
 TOKENS_FILENAME = "tokens.txt"
 
 API_PLAYLIST_SONG_LIMIT = 100
@@ -28,6 +30,37 @@ accessToken = ""
 app = Flask(__name__)
 authCode_event = threading.Event() # Event to signal when the auth code is received
 authCode = ""
+
+
+def is_android():
+        return "android" in sys.platform or "ANDROID_STORAGE" in os.environ
+
+
+def getBaseDir():
+    if is_android():
+        from android.storage import primary_external_storage_path
+        base_dir = os.path.join(primary_external_storage_path(), "Download")
+    else:
+        base_dir = os.path.expanduser("~")
+
+    base_dir += "/spotifree"
+    os.makedirs(base_dir, exist_ok=True)
+    return base_dir
+
+
+def handleDifferentSystems():
+    global BASE_DIR
+    global LIBRARY_PATH
+    global TOKENS_FILENAME
+
+    BASE_DIR = getBaseDir()
+    LIBRARY_PATH = os.path.join(BASE_DIR, "SpotifreeLibrary")
+    TOKENS_FILENAME = os.path.join(BASE_DIR, "tokens.txt")
+    os.makedirs(LIBRARY_PATH, exist_ok=True)
+
+    print("BASE_DIR: " + BASE_DIR)
+    print("LIBRARY_PATH: " + LIBRARY_PATH)
+    print("TOKENS_FILENAME: " + TOKENS_FILENAME)
 
 
 def run_flask():
@@ -116,13 +149,16 @@ def downloadAudio(url, dir="/songs"):
     stream = yt.streams.get_by_itag(251)
     if stream is None:
         return False
-        
-    path = "SpotifreeLibrary" + dir
+
+    full_dir = os.path.join(LIBRARY_PATH, dir)
+    os.makedirs(full_dir, exist_ok=True)    
+    # path = "SpotifreeLibrary" + dir
+
     safeTitle = shortenFilename(yt.title)
     filename = safeTitle + ".m4a" # for itag 251 
     
     print("\n\nDownloading: " + safeTitle + "\nLink: " + url)
-    stream.download(output_path=path, filename=filename)
+    stream.download(output_path=full_dir, filename=filename)
     
     #ys = yt.streams.get_audio_only()
     #ys.download(output_path="songs")
@@ -490,7 +526,6 @@ def readTokensFromFile():
     f.close()
 
     if len(tokens) == 0:
-        printLog("LEN == 0!!!")
         return { "authCode" : "", "accessToken" : "" }
     
     if len(tokens) == 1:
@@ -574,6 +609,7 @@ def printOptions():
 
 def main():
     print("Welcome to Spotifree!\n")
+    handleDifferentSystems()
     readTokensFromFile()
     option = 999
 
